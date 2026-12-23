@@ -75,3 +75,10 @@ nav .theme{margin-top:auto;display:flex;gap:12px;align-items:center;border:1px s
 @media(min-width:1100px){.app{max-width:1300px}.app.page-overview{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);align-content:start}
 .page-overview>header,.page-overview>.stats,.page-overview>.error{grid-column:1/-1}.page-overview>.recent{order:1}.page-overview>.donutcard{order:2}}
 @media(max-width:760px){nav .theme{display:none}.title h2{font-size:1.2rem}}
+
+.shell{color-scheme:dark}.shell.light{color-scheme:light}
+.shell input::-webkit-calendar-picker-indicator{cursor:pointer}
+.logo{color:#f5b942;display:flex}.logo .icon{width:32px;height:32px}h3{display:flex;gap:10px;align-items:center}
+@media(max-width:760px){nav{justify-content:flex-start;overflow-x:auto}nav a{flex:0 0 auto}}
+fieldset{border:0;margin:0;padding:0;display:grid;gap:10px;min-width:0}
+.shell input:disabled{opacity:.6;cursor:not-allowed}.row>.grow{flex:1}

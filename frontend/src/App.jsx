@@ -50,12 +50,13 @@ function Auth({ onLogin }) {
 function Profile({ onName, onLogout }) {
   const [user, setUser] = useState(null)
   const [msg, setMsg] = useState({})
+  const [editing, setEditing] = useState(false)
   useEffect(() => { api('/profile').then(setUser).catch(e => setMsg({ error: e.message })) }, [])
   const send = (path, done) => async e => {
     e.preventDefault(); const form = e.target
     try {
       const res = await api(path, 'PUT', Object.fromEntries(new FormData(form)))
-      setMsg({ ok: done })
+      setMsg({ ok: done }); setEditing(false)
       if (res.name) { setUser(res); onName(res.name) } else form.reset()
     } catch (err) { setMsg({ error: err.message }) }
   }
@@ -65,31 +66,84 @@ function Profile({ onName, onLogout }) {
     {user && <div className="hero card"><b className="avatar big">{user.name[0].toUpperCase()}</b><div><h2>{user.name}</h2><small>{user.email}</small></div></div>}
     {user && <div className="grid">
       <form className="card" onSubmit={send('/profile', 'Name updated.')}>
-        <h2>Personal information</h2>
-        <label>Full name<input name="name" defaultValue={user.name} required maxLength="80" /></label>
-        <label>Email<input value={user.email} readOnly /></label>
-        <label>Member since<input value={user.joined} readOnly /></label>
-        <button className="iconbtn"><Icon n="edit" />Save name</button>
+        <div className="row between"><h3>Personal information</h3>{!editing && <button type="button" className="link" title="Edit" aria-label="Edit personal information" onClick={() => { setEditing(true); setMsg({}) }}><Icon n="edit" /></button>}</div>
+        <label>Full name<input name="name" key={user.name} disabled={!editing} defaultValue={user.name} required maxLength="80" /></label>
+        <label>Email<input value={user.email} disabled /></label>
+        <label>Member since<input value={user.joined} disabled /></label>
+        {editing && <div className="row"><button className="iconbtn grow"><Icon n="save" />Save name</button><button type="button" className="link" onClick={e => { e.target.form.reset(); setEditing(false) }}>Cancel</button></div>}
       </form>
-      <form className="card" onSubmit={send('/password', 'Password changed.')}>
-        <h2>Change password</h2>
-        <label>Current password<input name="current" type="password" autoComplete="current-password" required /></label>
-        <label>New password<input name="new" type="password" autoComplete="new-password" required minLength="8" /></label>
-        <button className="iconbtn"><Icon n="lock" />Change password</button>
-      </form>
+      <Password />
     </div>}
     <button className="card danger" onClick={onLogout}><Icon n="logout" />Log out</button>
   </>
 }
 
-const PAGES = ['overview', 'transactions', 'analytics', 'budgets', 'profile']
+function Password() {
+  const [msg, setMsg] = useState('')
+  const [editing, setEditing] = useState(false)
+  const save = async e => {
+    e.preventDefault(); const form = e.target
+    try { await api('/password', 'PUT', Object.fromEntries(new FormData(form))); form.reset(); setEditing(false); setMsg('Password changed.') } catch (err) { setMsg(err.message) }
+  }
+  return <form className="card" onSubmit={save}>
+    <div className="row between"><h3>Change password</h3>{!editing && <button type="button" className="link" title="Edit" aria-label="Edit change password" onClick={() => { setEditing(true); setMsg('') }}><Icon n="edit" /></button>}</div>
+    <fieldset disabled={!editing}>
+    <label>Current password<input name="current" type="password" autoComplete="current-password" required /></label>
+    <label>New password<input name="new" type="password" autoComplete="new-password" required minLength="8" /></label>
+    </fieldset>
+    {msg && <p role="status">{msg}</p>}
+    {editing && <div className="row"><button className="iconbtn grow"><Icon n="save" />Update password</button><button type="button" className="link" onClick={e => { e.target.form.reset(); setEditing(false); setMsg('') }}>Cancel</button></div>}
+  </form>
+}
+
+function Goals({ kind, monthly }) {
+  const [all, setAll] = useState(null)
+  const [error, setError] = useState('')
+  const run = async (...args) => { try { setError(''); setAll(await api(...args)); return true } catch (e) { setError(e.message) } }
+  useEffect(() => { run('/goals') }, [])
+  const items = (all || []).filter(g => g.kind === kind), fund = kind === 'emergency'
+  const submit = (path, method, extra) => async e => {
+    e.preventDefault(); const form = e.target
+    if (await run(path, method, { ...extra, ...Object.fromEntries(new FormData(form)) })) form.reset()
+  }
+  return <>
+    {error && <p className="error" role="alert">{error}</p>}
+    {fund && <p>Aim to keep 3 to 6 months of expenses aside.{monthly > 0 && ` Based on the selected month, that is ${inr(monthly * 3)} to ${inr(monthly * 6)}.`}</p>}
+    {all && !(fund && items.length) && <form className="card row" onSubmit={submit('/goals', 'POST', { kind, name: 'Emergency fund' })}>
+      {!fund && <input name="name" placeholder="Goal name" required maxLength="80" />}
+      <input name="target" type="number" min="1" step="0.01" placeholder="Target (₹)" required />
+      <input name="saved" type="number" min="0" step="0.01" placeholder="Already saved (₹)" />
+      <button className="iconbtn"><Icon n="plus" />{fund ? 'Start fund' : 'Add goal'}</button>
+    </form>}
+    <div className="grid">{items.map(g => {
+      const pct = Math.round(g.saved / g.target * 100)
+      return <div className="card" key={g.id}>
+        <div className="item"><span className="badge"><Icon n={kind === 'goal' ? 'goals' : 'emergency'} /></span><div><strong>{g.name}</strong><small>{inr(g.saved)} of {inr(g.target)}</small></div><b>{pct}%</b></div>
+        <div className="bar"><i style={{ width: Math.min(pct, 100) + '%' }} /></div>
+        <form className="row" onSubmit={e => { e.preventDefault(); const f = e.target; run('/goals/' + g.id, 'PUT', { ...g, saved: (g.saved + Number(f.amount.value)).toFixed(2) }).then(ok => ok && f.reset()) }}>
+          <input name="amount" type="number" min="0.01" step="0.01" placeholder="Add money (₹)" required /><button>Add</button>
+          <button type="button" className="link" title="Delete" aria-label="Delete" onClick={() => confirm('Delete this goal?') && run('/goals/' + g.id, 'DELETE')}><Icon n="trash" /></button>
+        </form>
+      </div>
+    })}</div>
+  </>
+}
+
+const PAGES = ['overview', 'transactions', 'analytics', 'budgets', 'goals', 'emergency', 'settings', 'profile']
+const LABEL = { overview: 'Home', emergency: 'Emergency fund' }
+const label = p => LABEL[p] || p[0].toUpperCase() + p.slice(1)
 const currentPage = () => PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview'
 
 const PATHS = {
+  goals: 'M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 4 3 4M17 6h3c0 3-1 4-3 4M12 14v4M8 20h8', emergency: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM12 8v7M8.5 11.5h7',
+  settings: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM10 3h4l.5 2.5 2 1 2.3-1 2 3.5-2 1.7v2.600l2 1.700-2 3.500-2.300-1-2 1L14 21h-4l-.5-2.500-2-1-2.300 1-2-3.500 2-1.700v-2.600l-2-1.700 2-3.500 2.300 1 2-1z',
+  card: 'M3 6h18v12H3zM3 10h18M7 14h4', piggy: 'M5 11c0-3 3-5 7-5 2 0 3 .5 4 1l3-1v4l2 1v4h-3l-2 2v2h-3v-2h-3v2H7v-3c-1-1-2-3-2-5zM15 11h.1M5 11H3',
+  bolt: 'M13 2L4 14h7l-1 8 9-12h-7z', pie: 'M11 4a8 8 0 1 0 9 9h-9zM14 2v8h8a8 8 0 0 0-8-8z', list: 'M9 6h12M9 12h12M9 18h12M4 6h.1M4 12h.1M4 18h.1',
+  logo: 'M4 21v-4M10 21v-7M16 21v-9M22 21V9M3 12l6-5 4 3 8-7M16 3h5v5',
   analytics: 'M5 20v-7M12 20V4M19 20V9', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
   lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19',
   moon: 'M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z', bell: 'M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4', target: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
-  overview: 'M3 11l9-8 9 8M5 10v10h14V10', transactions: 'M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7',
+  overview: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', transactions: 'M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7',
   budgets: 'M12 3a9 9 0 1 0 9 9h-9zM15 3.5A9 9 0 0 1 20.5 9H15z', profile: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6',
   logout: 'M10 4H4v16h6M15 8l4 4-4 4M19 12H9', wallet: 'M3 7h18v13H3zM3 7l13-4v4M16 13h2', up: 'M12 19V5M6 11l6-6 6 6',
   down: 'M12 5v14M6 13l6 6 6-6', plus: 'M12 5v14M5 12h14', save: 'M5 12l5 5 9-10'
@@ -105,6 +159,7 @@ function Chart({ points }) {
     {[0, .25, .5, .75, 1].map(f => <g key={f}><line x1="55" x2="585" y1={y(max * f)} y2={y(max * f)} /><text x="45" y={y(max * f) + 4} textAnchor="end">{short(max * f)}</text></g>)}
     {points.map((p, i) => i % Math.ceil(points.length / 6) === 0 && <text key={p.label} x={x(i)} y="212" textAnchor="middle">{p.label}</text>)}
     {[['income', '#4aa8ff'], ['expense', '#f5b942']].map(([k, color]) => <g key={k} stroke={color} fill={color}>
+      <polygon stroke="none" opacity=".12" points={`55,190 ${points.map((p, i) => `${x(i)},${y(p[k])}`).join(' ')} ${x(points.length - 1)},190`} />
       <polyline points={points.map((p, i) => `${x(i)},${y(p[k])}`).join(' ')} />
       {points.map((p, i) => <circle key={i} cx={x(i)} cy={y(p[k])} r="3"><title>{p.label}: {inr(p[k])}</title></circle>)}</g>)}
   </svg>
@@ -160,12 +215,14 @@ function Dashboard({ onLogout }) {
   const used = budgetTotal ? Math.round(budgetUsed / budgetTotal * 100) : 0
   const alerts = Object.keys(budgets).filter(c => (spent[c] || 0) > budgets[c])
   const running = { income: 0, expense: 0 }
+  const [yy, mm] = month.split('-').map(Number)
+  const lastDay = Math.max(month === today().slice(0, 7) ? +today().slice(8) : new Date(yy, mm, 0).getDate(), ...rows.map(r => +r.spent_on.slice(8)))
   const points = range === 1
-    ? [...new Set(rows.map(r => r.spent_on))].sort().map(d => {
-      const day = rows.filter(r => r.spent_on === d)
+    ? (rows.length ? Array.from({ length: lastDay }, (_, i) => {
+      const day = rows.filter(r => +r.spent_on.slice(8) === i + 1)
       running.income += sum(day, 'income'); running.expense += sum(day, 'expense')
-      return { label: d.slice(8) + '/' + d.slice(5, 7), ...running }
-    })
+      return { label: `${i + 1}/${mm}`, ...running }
+    }) : [])
     : history.slice(-range).map(h => ({ label: new Date(h.key + '-01T00:00').toLocaleDateString('en-IN', { month: 'short' }), income: sum(h.rows, 'income'), expense: sum(h.rows, 'expense') }))
 
   const openNew = () => { setError(''); setForm({ kind: 'expense', category: 'Food', amount: '', note: '', spent_on: today() }) }
@@ -188,15 +245,15 @@ function Dashboard({ onLogout }) {
 
   return <div className={'shell ' + theme}>
     <nav>
-      <h1><img src="/favicon.svg" alt="" />Paisa</h1>
-      {PAGES.map(p => <a key={p} href={'#' + p} aria-current={page === p ? 'page' : undefined}><Icon n={p} />{p === 'overview' ? 'home' : p}</a>)}
+      <h1><span className="logo"><Icon n="logo" /></span>Paisa</h1>
+      {PAGES.filter(p => p !== 'profile').map(p => <a key={p} href={'#' + p} aria-current={page === p ? 'page' : undefined}><Icon n={p} />{label(p)}</a>)}
       <button className="theme" onClick={toggle}><Icon n={theme === 'dark' ? 'sun' : 'moon'} />{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
     </nav>
     <main className={'app page-' + page}>
       <header>
-        {page === 'overview' ? <div className="title"><h2>Welcome back, <em>{name.split(' ')[0]}</em>!</h2><small>Track. Plan. Achieve.</small></div> : <h2 className="title">{page}</h2>}
+        {page === 'overview' ? <div className="title"><h2>Welcome back, <em>{name.split(' ')[0]}</em>!</h2><small>Track. Plan. Achieve.</small></div> : <h2 className="title">{label(page)}</h2>}
         <a className="bell" href="#budgets" title={alerts.length ? 'Over budget: ' + alerts.join(', ') : 'No budget alerts'}><Icon n="bell" />{alerts.length > 0 && <b>{alerts.length}</b>}</a>
-        {page !== 'profile' && <input type="month" aria-label="Month" value={month} onChange={e => e.target.value && setMonth(e.target.value)} />}
+        {!['profile', 'goals', 'emergency'].includes(page) && <input type="month" aria-label="Month" value={month} onChange={e => e.target.value && setMonth(e.target.value)} />}
         <div className="account">
           <button className="avatar" aria-label="Account menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>{name[0].toUpperCase()}</button>
           {menu && <div className="menu"><strong>{name}</strong>
@@ -206,28 +263,33 @@ function Dashboard({ onLogout }) {
         </div>
       </header>
       {error && !form && <p className="error" role="alert">{error}</p>}
+      {(page === 'goals' || page === 'emergency') && <Goals key={page} kind={page === 'goals' ? 'goal' : 'emergency'} monthly={expense} />}
+      {page === 'settings' && <>
+        <section className="card"><h3><Icon n={theme === 'dark' ? 'moon' : 'sun'} />Appearance</h3><button className="iconbtn" onClick={toggle}>Switch to {theme === 'dark' ? 'light' : 'dark'} mode</button></section>
+        <section className="card"><h3><Icon n="list" />Your data</h3><button className="iconbtn" onClick={exportCsv} disabled={!rows.length}>Export selected month as CSV</button></section>
+      </>}
       {page === 'profile' && <Profile onLogout={logout} onName={n => { localStorage.name = n; setName(n) }} />}
       {page === 'overview' && <section className="stats">
-        {[['wallet', 'green', 'Total income', inr(income), change(income, 'income')], ['up', 'red', 'Total expenses', inr(expense), change(expense, 'expense')],
-          ['save', 'blue', 'Savings', inr(income - expense), change(income - expense)],
+        {[['wallet', 'green', 'Total income', inr(income), change(income, 'income')], ['card', 'red', 'Total expenses', inr(expense), change(expense, 'expense')],
+          ['piggy', 'blue', 'Savings', inr(income - expense), change(income - expense)],
           ['target', 'purple', 'Monthly budget', inr(budgetTotal), budgetTotal ? used + '% used' : 'Set a budget']].map(([icon, color, label, value, note]) =>
           <div className={'card stat ' + color} key={label}><span className="badge"><Icon n={icon} /></span><div><small>{label}</small><strong>{value}</strong><small>{note}</small>
             {color === 'purple' && <div className="bar"><i style={{ width: Math.min(used, 100) + '%' }} /></div>}</div></div>)}
       </section>}
       {(page === 'overview' || page === 'analytics') && <>
         <section className="card chartcard">
-          <div className="row between"><h3>Spending overview</h3><div className="ranges">{[1, 3, 6, 12].map(n =>
+          <div className="row between"><h3><Icon n="analytics" />Spending overview</h3><div className="ranges">{[1, 3, 6, 12].map(n =>
             <button key={n} aria-pressed={range === n} onClick={() => setRange(n)}>{n === 12 ? '1Y' : n + 'M'}</button>)}</div></div>
           <small className="legend"><i style={{ color: '#f5b942' }}>● Expenses</i> <i style={{ color: '#4aa8ff' }}>● Income</i>{range === 1 && ' (running total)'}</small>
           {points.length ? <Chart points={points} /> : <p>No transactions this month.</p>}
         </section>
-        {page === 'overview' && <section className="card"><h3>Quick actions</h3><div className="actions">
+        {page === 'overview' && <section className="card"><h3><Icon n="bolt" />Quick actions</h3><div className="actions">
           <button className="green" onClick={openNew}><Icon n="plus" />Add transaction</button>
           <button className="blue" onClick={() => { location.hash = 'analytics' }}><Icon n="analytics" />View analytics</button>
           <button className="purple" onClick={() => { location.hash = 'budgets' }}><Icon n="target" />Set budget</button>
-          <button className="gold" onClick={() => { location.hash = 'profile' }}><Icon n="profile" />Edit profile</button>
+          <button className="gold" onClick={() => { location.hash = 'goals' }}><Icon n="goals" />Set goal</button>
         </div></section>}
-        <section className="card donutcard"><h3>Spending by category</h3>
+        <section className="card donutcard"><h3><Icon n="pie" />Spending by category</h3>
           {!expense ? <p>No spending this month.</p> : <div className="split">
             <svg viewBox="0 0 42 42" className="donut" role="img" aria-label="Spending by category">
               {split.map(([c, v], i) => {
@@ -256,7 +318,7 @@ function Dashboard({ onLogout }) {
         {!Object.keys(budgets).length && <p>No budgets yet. Set a limit to start tracking.</p>}
       </>}
       {(page === 'overview' || page === 'transactions') && <section className="card recent">
-        <div className="row between"><h3>{page === 'overview' ? 'Recent transactions' : 'All transactions'}</h3>
+        <div className="row between"><h3><Icon n="list" />{page === 'overview' ? 'Recent transactions' : 'All transactions'}</h3>
           {page === 'overview' ? <a href="#transactions">View all</a> : <button className="link" onClick={exportCsv} disabled={!rows.length}>Export CSV</button>}</div>
         {page === 'transactions' && <div className="row">
           <input type="search" placeholder="Search category or note" aria-label="Search" value={search} onChange={e => setSearch(e.target.value)} />

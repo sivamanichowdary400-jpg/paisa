@@ -3,7 +3,7 @@ from functools import wraps
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request
 from db import Database
-from services import CATEGORIES, ApiError, AuthService, BudgetService, TransactionService
+from services import CATEGORIES, ApiError, AuthService, BudgetService, GoalService, TransactionService
 
 
 def create_app():
@@ -13,6 +13,8 @@ def create_app():
     db = Database()
     db.init_schema()
     auth, tx, budgets = AuthService(db, secret), TransactionService(db), BudgetService(db)
+
+    goals = GoalService(db)
 
     def body():
         data = request.get_json(silent=True)
@@ -73,6 +75,19 @@ def create_app():
     def password(uid):
         auth.change_password(uid, body())
         return jsonify(ok=True)
+
+    @app.route("/api/goals", methods=["GET", "POST"])
+    @login_required
+    def goals_list(uid):
+        if request.method == "POST":
+            goals.save(uid, body())
+        return jsonify(goals.list(uid))
+
+    @app.route("/api/goals/<int:gid>", methods=["PUT", "DELETE"])
+    @login_required
+    def goal(uid, gid):
+        goals.delete(uid, gid) if request.method == "DELETE" else goals.save(uid, body(), gid)
+        return jsonify(goals.list(uid))
 
     @app.get("/")
     def index():
