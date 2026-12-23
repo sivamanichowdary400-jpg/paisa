@@ -69,23 +69,26 @@ function Profile({ onName, onLogout }) {
         <label>Full name<input name="name" defaultValue={user.name} required maxLength="80" /></label>
         <label>Email<input value={user.email} readOnly /></label>
         <label>Member since<input value={user.joined} readOnly /></label>
-        <button>Save name</button>
+        <button className="iconbtn"><Icon n="edit" />Save name</button>
       </form>
       <form className="card" onSubmit={send('/password', 'Password changed.')}>
         <h2>Change password</h2>
         <label>Current password<input name="current" type="password" autoComplete="current-password" required /></label>
         <label>New password<input name="new" type="password" autoComplete="new-password" required minLength="8" /></label>
-        <button>Change password</button>
+        <button className="iconbtn"><Icon n="lock" />Change password</button>
       </form>
     </div>}
     <button className="card danger" onClick={onLogout}><Icon n="logout" />Log out</button>
   </>
 }
 
-const PAGES = ['overview', 'transactions', 'budgets', 'profile']
+const PAGES = ['overview', 'transactions', 'analytics', 'budgets', 'profile']
 const currentPage = () => PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview'
 
 const PATHS = {
+  analytics: 'M5 20v-7M12 20V4M19 20V9', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+  lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19',
+  moon: 'M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z', bell: 'M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4', target: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
   overview: 'M3 11l9-8 9 8M5 10v10h14V10', transactions: 'M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7',
   budgets: 'M12 3a9 9 0 1 0 9 9h-9zM15 3.5A9 9 0 0 1 20.5 9H15z', profile: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6',
   logout: 'M10 4H4v16h6M15 8l4 4-4 4M19 12H9', wallet: 'M3 7h18v13H3zM3 7l13-4v4M16 13h2', up: 'M12 19V5M6 11l6-6 6 6',
@@ -93,6 +96,20 @@ const PATHS = {
 }
 const Icon = ({ n }) => <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[n]} /></svg>
 const EMOJI = { Food: '🍽️', Rent: '🏠', Transport: '🚌', Bills: '🧾', Shopping: '🛍️', Health: '💊', Education: '📚', Fun: '🎬', Salary: '💼', Freelance: '💻', Interest: '🏦', Gift: '🎁', Other: '📦' }
+
+function Chart({ points }) {
+  const max = Math.max(1, ...points.flatMap(p => [p.income, p.expense]))
+  const x = i => 55 + i * 530 / Math.max(points.length - 1, 1), y = v => 190 - v / max * 170
+  const short = v => new Intl.NumberFormat('en-IN', { notation: 'compact' }).format(v)
+  return <svg viewBox="0 0 600 220" className="chart" role="img" aria-label="Income and expenses over time">
+    {[0, .25, .5, .75, 1].map(f => <g key={f}><line x1="55" x2="585" y1={y(max * f)} y2={y(max * f)} /><text x="45" y={y(max * f) + 4} textAnchor="end">{short(max * f)}</text></g>)}
+    {points.map((p, i) => i % Math.ceil(points.length / 6) === 0 && <text key={p.label} x={x(i)} y="212" textAnchor="middle">{p.label}</text>)}
+    {[['income', '#4aa8ff'], ['expense', '#f5b942']].map(([k, color]) => <g key={k} stroke={color} fill={color}>
+      <polyline points={points.map((p, i) => `${x(i)},${y(p[k])}`).join(' ')} />
+      {points.map((p, i) => <circle key={i} cx={x(i)} cy={y(p[k])} r="3"><title>{p.label}: {inr(p[k])}</title></circle>)}</g>)}
+  </svg>
+}
+const sum = (list, kind) => list.filter(r => r.kind === kind).reduce((s, r) => s + r.amount, 0)
 
 function Dashboard({ onLogout }) {
   const [month, setMonth] = useState(today().slice(0, 7))
@@ -104,6 +121,18 @@ function Dashboard({ onLogout }) {
   const [menu, setMenu] = useState(false)
   const [search, setSearch] = useState('')
   const [type, setType] = useState('all')
+  const [theme, setTheme] = useState(localStorage.theme || 'dark')
+  const [range, setRange] = useState(1)
+  const [history, setHistory] = useState([])
+  const toggle = () => { localStorage.theme = theme === 'dark' ? 'light' : 'dark'; setTheme(localStorage.theme) }
+  useEffect(() => {
+    let live = true
+    const [y, m] = month.split('-').map(Number), n = Math.max(range, 2)
+    const months = Array.from({ length: n }, (_, i) => new Date(y, m - n + i, 1).toLocaleDateString('en-CA').slice(0, 7))
+    Promise.all(months.map(k => api('/summary?month=' + k).then(d => ({ key: k, rows: d.transactions }))))
+      .then(h => live && setHistory(h)).catch(e => live && setError(e.message))
+    return () => { live = false }
+  }, [month, range, data])
   const load = () => api('/summary?month=' + month).then(setData).catch(e => setError(e.message))
   useEffect(() => { load() }, [month])
   useEffect(() => {
@@ -121,6 +150,23 @@ function Dashboard({ onLogout }) {
   rows.forEach(r => r.kind === 'expense' && (spent[r.category] = (spent[r.category] || 0) + r.amount))
   const split = Object.entries(spent).sort((a, b) => b[1] - a[1])
   let offset = 0
+  const prev = history.length > 1 ? history[history.length - 2].rows : []
+  const change = (now, kind) => {
+    const before = kind ? sum(prev, kind) : sum(prev, 'income') - sum(prev, 'expense')
+    return before ? `${now >= before ? '↑' : '↓'} ${Math.abs(Math.round((now - before) / Math.abs(before) * 100))}% vs last month` : 'No data for last month'
+  }
+  const budgetTotal = Object.values(budgets).reduce((a, b) => a + b, 0)
+  const budgetUsed = Object.keys(budgets).reduce((a, c) => a + (spent[c] || 0), 0)
+  const used = budgetTotal ? Math.round(budgetUsed / budgetTotal * 100) : 0
+  const alerts = Object.keys(budgets).filter(c => (spent[c] || 0) > budgets[c])
+  const running = { income: 0, expense: 0 }
+  const points = range === 1
+    ? [...new Set(rows.map(r => r.spent_on))].sort().map(d => {
+      const day = rows.filter(r => r.spent_on === d)
+      running.income += sum(day, 'income'); running.expense += sum(day, 'expense')
+      return { label: d.slice(8) + '/' + d.slice(5, 7), ...running }
+    })
+    : history.slice(-range).map(h => ({ label: new Date(h.key + '-01T00:00').toLocaleDateString('en-IN', { month: 'short' }), income: sum(h.rows, 'income'), expense: sum(h.rows, 'expense') }))
 
   const openNew = () => { setError(''); setForm({ kind: 'expense', category: 'Food', amount: '', note: '', spent_on: today() }) }
   const set = e => setForm({ ...form, [e.target.name]: e.target.value,
@@ -140,39 +186,57 @@ function Dashboard({ onLogout }) {
   const list = page === 'overview' ? rows.slice(0, 5) : rows.filter(r =>
     (type === 'all' || r.kind === type) && (r.category + ' ' + r.note).toLowerCase().includes(search.toLowerCase()))
 
-  return <div className="shell">
+  return <div className={'shell ' + theme}>
     <nav>
       <h1><img src="/favicon.svg" alt="" />Paisa</h1>
-      {PAGES.map(p => <a key={p} href={'#' + p} aria-current={page === p ? 'page' : undefined}><Icon n={p} />{p}</a>)}
+      {PAGES.map(p => <a key={p} href={'#' + p} aria-current={page === p ? 'page' : undefined}><Icon n={p} />{p === 'overview' ? 'home' : p}</a>)}
+      <button className="theme" onClick={toggle}><Icon n={theme === 'dark' ? 'sun' : 'moon'} />{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
     </nav>
-    <main className="app">
+    <main className={'app page-' + page}>
       <header>
-        <h2 className="title">{page}</h2>
+        {page === 'overview' ? <div className="title"><h2>Welcome back, <em>{name.split(' ')[0]}</em>!</h2><small>Track. Plan. Achieve.</small></div> : <h2 className="title">{page}</h2>}
+        <a className="bell" href="#budgets" title={alerts.length ? 'Over budget: ' + alerts.join(', ') : 'No budget alerts'}><Icon n="bell" />{alerts.length > 0 && <b>{alerts.length}</b>}</a>
         {page !== 'profile' && <input type="month" aria-label="Month" value={month} onChange={e => e.target.value && setMonth(e.target.value)} />}
         <div className="account">
           <button className="avatar" aria-label="Account menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>{name[0].toUpperCase()}</button>
           {menu && <div className="menu"><strong>{name}</strong>
             <a href="#profile" onClick={() => setMenu(false)}><Icon n="profile" />My profile</a>
+            <button onClick={toggle}><Icon n={theme === 'dark' ? 'sun' : 'moon'} />{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
             <button onClick={logout}><Icon n="logout" />Log out</button></div>}
         </div>
       </header>
       {error && !form && <p className="error" role="alert">{error}</p>}
       {page === 'profile' && <Profile onLogout={logout} onName={n => { localStorage.name = n; setName(n) }} />}
-      {page === 'overview' && <>
-        <section className="stats">
-          {[['wallet', 'Balance', inr(income - expense)], ['down', 'Income', inr(income)], ['up', 'Spent', inr(expense)],
-            ['save', 'Savings rate', income ? Math.round((income - expense) / income * 100) + '%' : 'No income yet']].map(([icon, label, value]) =>
-            <div className="card stat" key={label}><span className={'badge ' + icon}><Icon n={icon} /></span><small>{label}</small><strong>{value}</strong></div>)}
+      {page === 'overview' && <section className="stats">
+        {[['wallet', 'green', 'Total income', inr(income), change(income, 'income')], ['up', 'red', 'Total expenses', inr(expense), change(expense, 'expense')],
+          ['save', 'blue', 'Savings', inr(income - expense), change(income - expense)],
+          ['target', 'purple', 'Monthly budget', inr(budgetTotal), budgetTotal ? used + '% used' : 'Set a budget']].map(([icon, color, label, value, note]) =>
+          <div className={'card stat ' + color} key={label}><span className="badge"><Icon n={icon} /></span><div><small>{label}</small><strong>{value}</strong><small>{note}</small>
+            {color === 'purple' && <div className="bar"><i style={{ width: Math.min(used, 100) + '%' }} /></div>}</div></div>)}
+      </section>}
+      {(page === 'overview' || page === 'analytics') && <>
+        <section className="card chartcard">
+          <div className="row between"><h3>Spending overview</h3><div className="ranges">{[1, 3, 6, 12].map(n =>
+            <button key={n} aria-pressed={range === n} onClick={() => setRange(n)}>{n === 12 ? '1Y' : n + 'M'}</button>)}</div></div>
+          <small className="legend"><i style={{ color: '#f5b942' }}>● Expenses</i> <i style={{ color: '#4aa8ff' }}>● Income</i>{range === 1 && ' (running total)'}</small>
+          {points.length ? <Chart points={points} /> : <p>No transactions this month.</p>}
         </section>
-        <section className="card"><h3>Spending by category</h3>
+        {page === 'overview' && <section className="card"><h3>Quick actions</h3><div className="actions">
+          <button className="green" onClick={openNew}><Icon n="plus" />Add transaction</button>
+          <button className="blue" onClick={() => { location.hash = 'analytics' }}><Icon n="analytics" />View analytics</button>
+          <button className="purple" onClick={() => { location.hash = 'budgets' }}><Icon n="target" />Set budget</button>
+          <button className="gold" onClick={() => { location.hash = 'profile' }}><Icon n="profile" />Edit profile</button>
+        </div></section>}
+        <section className="card donutcard"><h3>Spending by category</h3>
           {!expense ? <p>No spending this month.</p> : <div className="split">
             <svg viewBox="0 0 42 42" className="donut" role="img" aria-label="Spending by category">
               {split.map(([c, v], i) => {
                 const pct = v / expense * 100, at = offset; offset += pct
                 return <circle key={c} cx="21" cy="21" r="15.915" stroke={COLORS[i % 9]} strokeDasharray={`${pct} ${100 - pct}`} strokeDashoffset={25 - at} />
               })}
+              <text x="21" y="21">{'₹' + new Intl.NumberFormat('en-IN', { notation: 'compact' }).format(expense)}</text><text x="21" y="25" className="sub">Spent</text>
             </svg>
-            <ul>{split.map(([c, v], i) => <li key={c}><b style={{ background: COLORS[i % 9] }} />{c}<small>{Math.round(v / expense * 100)}%</small><span>{inr(v)}</span></li>)}</ul>
+            <ul>{split.map(([c, v], i) => <li key={c}><b style={{ background: COLORS[i % 9] }} />{c}<span>{Math.round(v / expense * 100)}%</span></li>)}</ul>
           </div>}
         </section>
       </>}
@@ -191,7 +255,7 @@ function Dashboard({ onLogout }) {
         })}</div>
         {!Object.keys(budgets).length && <p>No budgets yet. Set a limit to start tracking.</p>}
       </>}
-      {(page === 'overview' || page === 'transactions') && <section className="card">
+      {(page === 'overview' || page === 'transactions') && <section className="card recent">
         <div className="row between"><h3>{page === 'overview' ? 'Recent transactions' : 'All transactions'}</h3>
           {page === 'overview' ? <a href="#transactions">View all</a> : <button className="link" onClick={exportCsv} disabled={!rows.length}>Export CSV</button>}</div>
         {page === 'transactions' && <div className="row">
@@ -201,12 +265,12 @@ function Dashboard({ onLogout }) {
           <span className="badge">{EMOJI[r.category]}</span>
           <div><strong>{r.category}</strong><small>{r.spent_on}{r.note && ' · ' + r.note}</small></div>
           <b className={r.kind === 'income' ? 'in' : 'out'}>{r.kind === 'income' ? '+' : '−'}{inr(r.amount)}</b>
-          {page === 'transactions' && <span><button className="link" onClick={() => { setError(''); setForm({ ...r }) }}>Edit</button>
-            <button className="link" onClick={() => confirm('Delete this entry?') && run(() => api('/transactions/' + r.id, 'DELETE'))}>Delete</button></span>}
+          {page === 'transactions' && <span><button className="link" title="Edit" aria-label="Edit" onClick={() => { setError(''); setForm({ ...r }) }}><Icon n="edit" /></button>
+            <button className="link" title="Delete" aria-label="Delete" onClick={() => confirm('Delete this entry?') && run(() => api('/transactions/' + r.id, 'DELETE'))}><Icon n="trash" /></button></span>}
         </div>)}
         {!list.length && <p>No transactions to show.</p>}
       </section>}
-      {page !== 'profile' && <button className="fab" onClick={openNew}><Icon n="plus" />Add</button>}
+      {page === 'transactions' && <button className="fab" onClick={openNew}><Icon n="plus" />Add</button>}
       {form && <div className="overlay" onKeyDown={e => e.key === 'Escape' && setForm(null)}>
         <form className="card" onSubmit={save} role="dialog" aria-modal="true" aria-label="Transaction">
           <h3>{form.id ? 'Edit transaction' : 'New transaction'}</h3>

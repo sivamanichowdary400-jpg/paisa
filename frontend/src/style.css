@@ -52,3 +52,26 @@ nav{position:fixed;inset:auto 0 0;height:auto;flex-direction:row;justify-content
 nav h1{display:none}nav a{flex-direction:column;gap:2px;font-size:.75rem;padding:6px}
 .app{padding:16px 14px 150px}.fab{bottom:80px;right:16px}}
 .hero{flex-direction:row;align-items:center;gap:16px;overflow-wrap:anywhere}
+
+.shell{--ink:#eef1fb;--card:#151d35;--paper:#0c1224;--line:#27314f;--green:#f5b942;--on:#14182b;--mute:#9aa5c3;--side:#121930;background:var(--paper);color:var(--ink)}
+.shell.light{--ink:#161c2e;--card:#fff;--paper:#f2f4fa;--line:#dfe3ef;--green:#a86f00;--on:#fff;--mute:#5d6680;--side:#fff}
+.shell small,.shell nav a{color:var(--mute)}.shell a{color:var(--green)}.shell nav,.shell .menu{background:var(--side);border-color:var(--line)}
+.shell nav a[aria-current]{background:#f5b94226;color:var(--green);box-shadow:inset 3px 0 var(--green)}
+.shell input,.shell select{background:var(--paper);color:var(--ink);border-color:var(--line)}.shell button{color:var(--on)}
+.shell .link,.shell .menu a,.shell .menu button,.shell nav .theme{background:none;color:var(--ink)}.shell .danger{background:var(--card);color:#ff6b7d}
+.shell .line{border-color:var(--line)}.shell .badge{background:#f5b94222}.shell .in{color:#35b97c}.shell .out{color:#ef5a6f}
+nav .theme{margin-top:auto;display:flex;gap:12px;align-items:center;border:1px solid var(--line)}
+.iconbtn{display:flex;justify-content:center;align-items:center;gap:8px}em{font-style:normal;color:var(--green)}.title h2{margin:0}
+.bell{position:relative;display:flex}.bell b{position:absolute;top:-6px;right:-6px;background:#ef5a6f;color:#fff;border-radius:9px;font-size:.7rem;padding:0 5px}
+.shell .stat{flex-direction:row;gap:12px;align-items:center}.stat>div{display:grid;flex:1;min-width:0}
+.stat .badge,.shell .stat .badge{width:48px;height:48px;border-radius:50%;background:var(--c);color:#fff}
+.green{--c:#22a574}.red{--c:#e0566b}.blue{--c:#3b82e0}.purple{--c:#8b5cf6}.gold{--c:#d98b2b}
+.shell .stat,.shell .actions button{background:color-mix(in srgb,var(--c) 18%,var(--card));border:1px solid color-mix(in srgb,var(--c) 45%,transparent)}
+.stat .bar i{background:var(--c)}.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.shell .actions button{display:grid;justify-items:center;gap:6px;padding:18px 6px;color:var(--ink)}.actions .icon{color:var(--c);width:28px;height:28px}
+.ranges{display:flex;gap:4px}.shell .ranges button{padding:5px 12px;border-radius:20px;background:var(--paper);color:var(--mute)}.shell .ranges button[aria-pressed=true]{background:#f5b942;color:#14182b}
+.legend i{font-style:normal;margin-right:8px}.chart{width:100%}.chart line{stroke:var(--line)}.chart text{fill:var(--mute);font-size:11px}.chart polyline{fill:none;stroke-width:2.5}
+.donut text{fill:var(--ink);stroke:none;font-size:5px;font-weight:700;text-anchor:middle}.donut .sub{font-size:3px;font-weight:400}.split ul{min-width:130px}
+@media(min-width:1100px){.app{max-width:1300px}.app.page-overview{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);align-content:start}
+.page-overview>header,.page-overview>.stats,.page-overview>.error{grid-column:1/-1}.page-overview>.recent{order:1}.page-overview>.donutcard{order:2}}
+@media(max-width:760px){nav .theme{display:none}.title h2{font-size:1.2rem}}
