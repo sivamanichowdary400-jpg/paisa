@@ -82,10 +82,3 @@ nav .theme{margin-top:auto;display:flex;gap:12px;align-items:center;border:1px s
 @media(max-width:760px){nav{justify-content:flex-start;overflow-x:auto}nav a{flex:0 0 auto}}
 fieldset{border:0;margin:0;padding:0;display:grid;gap:10px;min-width:0}
 .shell input:disabled{opacity:.6;cursor:not-allowed}.row>.grow{flex:1}
-nav .exit{margin-top:0}nav h1 small{display:block;font-size:.7rem;font-weight:400}.title h2{display:flex;gap:10px;align-items:center}
-.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap;font-size:.9rem}
-.pill{padding:3px 12px;border-radius:12px;text-transform:capitalize;color:#fff;background:#b3394f}.pill.income{background:#1d8a60}.push{margin-left:auto;display:flex;gap:8px;align-items:center}
-.bars{display:flex;gap:12px;height:180px}.bars>div{flex:1;display:grid;grid-template-rows:1fr auto;justify-items:center}.bars span{display:flex;gap:3px;align-items:flex-end;height:150px}
-.bars i{width:12px;border-radius:4px 4px 0 0}.bars .income{background:#3b82e0}.bars .expense{background:#f5b942}
-.banner{height:90px;border-radius:10px;display:grid;place-items:center;font-size:3rem;background:linear-gradient(135deg,#1e3a6e,#5b3d99)}
-.shell .item.card{flex-direction:row}summary{cursor:pointer;font-weight:600}
