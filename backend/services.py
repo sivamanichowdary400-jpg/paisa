@@ -144,10 +144,9 @@ class GoalService(Service):
     """Savings goals and the single emergency fund."""
 
     def list(self, uid):
-        rows = self.db.query("SELECT id,kind,name,target,saved,due FROM goals WHERE user_id=%s ORDER BY id", (uid,))
+        rows = self.db.query("SELECT id,kind,name,target,saved FROM goals WHERE user_id=%s ORDER BY id", (uid,))
         for r in rows:
             r["target"], r["saved"] = float(r["target"]), float(r["saved"])
-            r["due"] = r["due"] and r["due"].isoformat()
         return rows
 
     def save(self, uid, data, gid=None):
@@ -155,19 +154,15 @@ class GoalService(Service):
         if not name or len(name) > 80 or kind not in ("goal", "emergency"):
             raise ApiError("Enter a goal name")
         raw = data.get("saved")
-        try:
-            due = dt.date.fromisoformat(data["due"]) if data.get("due") else None
-        except (ValueError, TypeError):
-            raise ApiError("Choose a valid target date")
-        values = (name, money(data.get("target")), 0 if raw in (None, "", 0, "0") else money(raw), due)
+        values = (name, money(data.get("target")), 0 if raw in (None, "", 0, "0") else money(raw))
         if gid:
             if not self.db.query("SELECT id FROM goals WHERE id=%s AND user_id=%s", (gid, uid)):
                 raise ApiError("Goal not found", 404)
-            self.db.execute("UPDATE goals SET name=%s,target=%s,saved=%s,due=%s WHERE id=%s AND user_id=%s", (*values, gid, uid))
+            self.db.execute("UPDATE goals SET name=%s,target=%s,saved=%s WHERE id=%s AND user_id=%s", (*values, gid, uid))
             return
         if kind == "emergency" and any(g["kind"] == kind for g in self.list(uid)):
             raise ApiError("You already have an emergency fund", 409)
-        self.db.execute("INSERT INTO goals(user_id,kind,name,target,saved,due) VALUES(%s,%s,%s,%s,%s,%s)", (uid, kind, *values))
+        self.db.execute("INSERT INTO goals(user_id,kind,name,target,saved) VALUES(%s,%s,%s,%s,%s)", (uid, kind, *values))
 
     def delete(self, uid, gid):
         if not self.db.execute("DELETE FROM goals WHERE id=%s AND user_id=%s", (gid, uid))[1]:
