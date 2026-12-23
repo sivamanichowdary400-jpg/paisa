@@ -60,6 +60,20 @@ def create_app():
         budgets.save(uid, body())
         return jsonify(ok=True)
 
+    @app.route("/api/profile", methods=["GET", "PUT"])
+    @login_required
+    def profile(uid):
+        if request.method == "PUT":
+            auth.rename(uid, body())
+        u = auth.profile(uid)
+        return jsonify(name=u["name"], email=u["email"], joined=u["created_at"].date().isoformat())
+
+    @app.put("/api/password")
+    @login_required
+    def password(uid):
+        auth.change_password(uid, body())
+        return jsonify(ok=True)
+
     @app.get("/")
     def index():
         return app.send_static_file("index.html")

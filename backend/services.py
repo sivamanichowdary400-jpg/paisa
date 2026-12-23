@@ -58,6 +58,26 @@ class AuthService(Service):
             raise ApiError("Wrong email or password", 401)
         return self._session(rows[0]["id"], rows[0]["name"])
 
+    def profile(self, uid):
+        rows = self.db.query("SELECT name,email,created_at,password_hash FROM users WHERE id=%s", (uid,))
+        if not rows:
+            raise ApiError("Please log in again", 401)
+        return rows[0]
+
+    def rename(self, uid, data):
+        name = str(data.get("name", "")).strip()
+        if not name or len(name) > 80:
+            raise ApiError("Enter a name of up to 80 characters")
+        self.db.execute("UPDATE users SET name=%s WHERE id=%s", (name, uid))
+
+    def change_password(self, uid, data):
+        old, new = (str(data.get(k, "")).strip() for k in ("current", "new"))
+        if not check_password_hash(self.profile(uid)["password_hash"], old):
+            raise ApiError("Current password is wrong")
+        if len(new) < 8:
+            raise ApiError("New password needs 8 or more characters")
+        self.db.execute("UPDATE users SET password_hash=%s WHERE id=%s", (generate_password_hash(new), uid))
+
     def user_id(self, header):
         try:
             return int(jwt.decode(header.removeprefix("Bearer "), self.secret, algorithms=["HS256"])["sub"])
