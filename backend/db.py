@@ -49,7 +49,11 @@ class Database:
             try:
                 with self.cursor() as c:
                     for stmt in filter(str.strip, sql.split(";")):
-                        c.execute(stmt)
+                        try:
+                            c.execute(stmt)
+                        except Error as e:
+                            if e.errno != 1060:  # column already added
+                                raise
                 return
             except Error:
                 if attempt == retries - 1:

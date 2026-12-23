@@ -113,12 +113,14 @@ function Goals({ kind, monthly }) {
       {!fund && <input name="name" placeholder="Goal name" required maxLength="80" />}
       <input name="target" type="number" min="1" step="0.01" placeholder="Target (₹)" required />
       <input name="saved" type="number" min="0" step="0.01" placeholder="Already saved (₹)" />
+      <input name="due" type="date" aria-label="Target date" title="Target date" />
       <button className="iconbtn"><Icon n="plus" />{fund ? 'Start fund' : 'Add goal'}</button>
     </form>}
     <div className="grid">{items.map(g => {
       const pct = Math.round(g.saved / g.target * 100)
       return <div className="card" key={g.id}>
-        <div className="item"><span className="badge"><Icon n={kind === 'goal' ? 'goals' : 'emergency'} /></span><div><strong>{g.name}</strong><small>{inr(g.saved)} of {inr(g.target)}</small></div><b>{pct}%</b></div>
+        <div className="banner">{fund ? '🛟' : /trip|travel|tour/i.test(g.name) ? '🏝️' : /laptop|phone|computer/i.test(g.name) ? '💻' : /bike|car/i.test(g.name) ? '🚗' : /home|house/i.test(g.name) ? '🏠' : '🎯'}</div>
+        <div className="item"><span className="badge"><Icon n={kind === 'goal' ? 'goals' : 'emergency'} /></span><div><strong>{g.name}</strong><small>{inr(g.saved)} of {inr(g.target)}</small>{g.due && <small>Target date: {g.due}</small>}</div><b>{pct}%</b></div>
         <div className="bar"><i style={{ width: Math.min(pct, 100) + '%' }} /></div>
         <form className="row" onSubmit={e => { e.preventDefault(); const f = e.target; run('/goals/' + g.id, 'PUT', { ...g, saved: (g.saved + Number(f.amount.value)).toFixed(2) }).then(ok => ok && f.reset()) }}>
           <input name="amount" type="number" min="0.01" step="0.01" placeholder="Add money (₹)" required /><button>Add</button>
@@ -131,6 +133,7 @@ function Goals({ kind, monthly }) {
 
 const PAGES = ['overview', 'transactions', 'analytics', 'budgets', 'goals', 'emergency', 'settings', 'profile']
 const LABEL = { overview: 'Home', emergency: 'Emergency fund' }
+const SUB = { transactions: 'View and manage your transactions', analytics: 'Visualize your financial journey', budgets: 'Set limits. Stay on track.', goals: 'Turn your plans into reality', emergency: 'Be ready for the unexpected', settings: 'Manage your account and preferences', profile: 'Your personal information' }
 const label = p => LABEL[p] || p[0].toUpperCase() + p.slice(1)
 const currentPage = () => PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview'
 
@@ -178,11 +181,13 @@ function Dashboard({ onLogout }) {
   const [type, setType] = useState('all')
   const [theme, setTheme] = useState(localStorage.theme || 'dark')
   const [range, setRange] = useState(1)
+  const [pageNo, setPageNo] = useState(1)
+  const [notify, setNotify] = useState(localStorage.alerts !== 'off')
   const [history, setHistory] = useState([])
   const toggle = () => { localStorage.theme = theme === 'dark' ? 'light' : 'dark'; setTheme(localStorage.theme) }
   useEffect(() => {
     let live = true
-    const [y, m] = month.split('-').map(Number), n = Math.max(range, 2)
+    const [y, m] = month.split('-').map(Number), n = Math.max(range, 3)
     const months = Array.from({ length: n }, (_, i) => new Date(y, m - n + i, 1).toLocaleDateString('en-CA').slice(0, 7))
     Promise.all(months.map(k => api('/summary?month=' + k).then(d => ({ key: k, rows: d.transactions }))))
       .then(h => live && setHistory(h)).catch(e => live && setError(e.message))
@@ -205,6 +210,14 @@ function Dashboard({ onLogout }) {
   rows.forEach(r => r.kind === 'expense' && (spent[r.category] = (spent[r.category] || 0) + r.amount))
   const split = Object.entries(spent).sort((a, b) => b[1] - a[1])
   let offset = 0
+  const pages = Math.max(1, Math.ceil(list.length / 8)), current = Math.min(pageNo, pages)
+  const tiles = [['wallet', 'green', 'Total income', income], ['card', 'red', 'Total expenses', expense], ['piggy', 'purple', 'Net balance', income - expense]]
+  const top = split[0]
+  const insights = [income ? `You saved ${Math.round((income - expense) / income * 100)}% of your income this month.` : 'Add your income to see your savings rate.',
+    top ? `${top[0]} is ${Math.round(top[1] / expense * 100)}% of your spending.` : 'No spending recorded this month.',
+    top ? `Cutting ${top[0]} by 10% would save ${inr(top[1] / 10)}.` : 'Set budgets to stay on track.']
+  const months = history.slice(-Math.max(range, 3)), peak = Math.max(1, ...months.flatMap(h => [sum(h.rows, 'income'), sum(h.rows, 'expense')]))
+  let arc = 0
   const prev = history.length > 1 ? history[history.length - 2].rows : []
   const change = (now, kind) => {
     const before = kind ? sum(prev, kind) : sum(prev, 'income') - sum(prev, 'expense')
@@ -213,7 +226,7 @@ function Dashboard({ onLogout }) {
   const budgetTotal = Object.values(budgets).reduce((a, b) => a + b, 0)
   const budgetUsed = Object.keys(budgets).reduce((a, c) => a + (spent[c] || 0), 0)
   const used = budgetTotal ? Math.round(budgetUsed / budgetTotal * 100) : 0
-  const alerts = Object.keys(budgets).filter(c => (spent[c] || 0) > budgets[c])
+  const alerts = !notify ? [] : Object.keys(budgets).filter(c => (spent[c] || 0) > budgets[c])
   const running = { income: 0, expense: 0 }
   const [yy, mm] = month.split('-').map(Number)
   const lastDay = Math.max(month === today().slice(0, 7) ? +today().slice(8) : new Date(yy, mm, 0).getDate(), ...rows.map(r => +r.spent_on.slice(8)))
@@ -245,13 +258,14 @@ function Dashboard({ onLogout }) {
 
   return <div className={'shell ' + theme}>
     <nav>
-      <h1><span className="logo"><Icon n="logo" /></span>Paisa</h1>
+      <h1><span className="logo"><Icon n="logo" /></span><span>Paisa<small>Finance Tracker</small></span></h1>
       {PAGES.filter(p => p !== 'profile').map(p => <a key={p} href={'#' + p} aria-current={page === p ? 'page' : undefined}><Icon n={p} />{label(p)}</a>)}
       <button className="theme" onClick={toggle}><Icon n={theme === 'dark' ? 'sun' : 'moon'} />{theme === 'dark' ? 'Light mode' : 'Dark mode'}</button>
+      <button className="theme exit" onClick={logout}><Icon n="logout" />Logout</button>
     </nav>
     <main className={'app page-' + page}>
       <header>
-        {page === 'overview' ? <div className="title"><h2>Welcome back, <em>{name.split(' ')[0]}</em>!</h2><small>Track. Plan. Achieve.</small></div> : <h2 className="title">{label(page)}</h2>}
+        {page === 'overview' ? <div className="title"><h2>Welcome back, <em>{name.split(' ')[0]}</em>!</h2><small>Track. Plan. Achieve.</small></div> : <div className="title"><h2><Icon n={page} />{label(page)}</h2><small>{SUB[page]}</small></div>}
         <a className="bell" href="#budgets" title={alerts.length ? 'Over budget: ' + alerts.join(', ') : 'No budget alerts'}><Icon n="bell" />{alerts.length > 0 && <b>{alerts.length}</b>}</a>
         {!['profile', 'goals', 'emergency'].includes(page) && <input type="month" aria-label="Month" value={month} onChange={e => e.target.value && setMonth(e.target.value)} />}
         <div className="account">
@@ -264,10 +278,15 @@ function Dashboard({ onLogout }) {
       </header>
       {error && !form && <p className="error" role="alert">{error}</p>}
       {(page === 'goals' || page === 'emergency') && <Goals key={page} kind={page === 'goals' ? 'goal' : 'emergency'} monthly={expense} />}
-      {page === 'settings' && <>
-        <section className="card"><h3><Icon n={theme === 'dark' ? 'moon' : 'sun'} />Appearance</h3><button className="iconbtn" onClick={toggle}>Switch to {theme === 'dark' ? 'light' : 'dark'} mode</button></section>
-        <section className="card"><h3><Icon n="list" />Your data</h3><button className="iconbtn" onClick={exportCsv} disabled={!rows.length}>Export selected month as CSV</button></section>
-      </>}
+      {page === 'settings' && <div className="grid">
+        {[['profile', 'Profile settings', 'Update your name', 'Edit', () => { location.hash = 'profile' }],
+          [theme === 'dark' ? 'moon' : 'sun', 'Preferences', 'Theme: ' + theme, 'Switch', toggle],
+          ['bell', 'Notifications', 'Budget alerts are ' + (notify ? 'on' : 'off'), notify ? 'Turn off' : 'Turn on', () => { localStorage.alerts = notify ? 'off' : 'on'; setNotify(!notify) }],
+          ['lock', 'Security', 'Change your password', 'Manage', () => { location.hash = 'profile' }],
+          ['list', 'Data and backup', 'CSV for the selected month', 'Export', exportCsv]].map(([icon, title, text, action, go]) =>
+          <section className="card item" key={title}><span className="badge"><Icon n={icon} /></span><div><strong>{title}</strong><small>{text}</small></div><button onClick={go}>{action}</button></section>)}
+        <details className="card"><summary>Help and support</summary><p>Add income and expenses under Transactions. Set limits under Budgets. A limit of 0 removes a budget. Money added to a goal is tracked separately from transactions.</p></details>
+      </div>}
       {page === 'profile' && <Profile onLogout={logout} onName={n => { localStorage.name = n; setName(n) }} />}
       {page === 'overview' && <section className="stats">
         {[['wallet', 'green', 'Total income', inr(income), change(income, 'income')], ['card', 'red', 'Total expenses', inr(expense), change(expense, 'expense')],
@@ -302,20 +321,37 @@ function Dashboard({ onLogout }) {
           </div>}
         </section>
       </>}
+      {page === 'analytics' && <div className="grid">
+        <section className="card"><h3><Icon n="analytics" />Monthly summary</h3><div className="bars">{months.map(h => <div key={h.key}>
+          <span>{['income', 'expense'].map(k => <i key={k} className={k} style={{ height: sum(h.rows, k) / peak * 100 + '%' }} title={`${k}: ${inr(sum(h.rows, k))}`} />)}</span>
+          <small>{new Date(h.key + '-01T00:00').toLocaleDateString('en-IN', { month: 'short' })}</small></div>)}</div></section>
+        <section className="card"><h3><Icon n="bolt" />Insights</h3>{insights.map(t => <p key={t}>✅ {t}</p>)}</section>
+      </div>}
       {page === 'budgets' && <>
         <form className="card row" onSubmit={async e => { e.preventDefault(); const f = e.target; if (await run(() => api('/budgets', 'PUT', Object.fromEntries(new FormData(f))))) f.reset() }}>
           <select name="category" aria-label="Category">{categories.expense.map(c => <option key={c}>{c}</option>)}</select>
           <input name="amount" type="number" min="0" step="0.01" placeholder="Monthly limit (0 removes)" required />
-          <button>Set budget</button>
+          <button className="iconbtn"><Icon n="plus" />New budget</button>
         </form>
-        <div className="grid">{Object.entries(budgets).map(([c, limit]) => {
-          const used = spent[c] || 0, over = used > limit
-          return <div key={c} className={over ? 'card over' : 'card'}>
-            <div className="item"><span className="badge">{EMOJI[c]}</span><div><strong>{c}</strong><small>{inr(used)} of {inr(limit)}</small></div><b>{Math.round(used / limit * 100)}%</b></div>
-            <div className="bar"><i style={{ width: Math.min(used / limit * 100, 100) + '%' }} /></div>
-            <small>{over ? `${inr(used - limit)} over budget` : `${inr(limit - used)} left`}</small></div>
+        <h3>Active budgets</h3>
+        <div className="grid">{Object.entries(budgets).map(([c, limit], n) => {
+          const amount = spent[c] || 0, tone = amount > limit ? 'red' : ['gold', 'blue', 'purple', 'green'][n % 4]
+          return <div key={c} className={'card stat ' + tone}><span className="badge">{EMOJI[c]}</span><div><strong>{c}</strong><small>{inr(amount)} / {inr(limit)}</small>
+            <div className="bar"><i style={{ width: Math.min(amount / limit * 100, 100) + '%' }} /></div><small>{Math.round(amount / limit * 100)}% used{amount > limit && ', over budget'}</small></div></div>
         })}</div>
-        {!Object.keys(budgets).length && <p>No budgets yet. Set a limit to start tracking.</p>}
+        <div className="grid">
+          <section className="card"><h3><Icon n="pie" />Budget overview</h3>{!budgetTotal ? <p>No budgets yet.</p> : <div className="split">
+            <svg viewBox="0 0 42 42" className="donut" role="img" aria-label="Budget limits by category">{Object.entries(budgets).map(([c, v], i) => {
+              const pct = v / budgetTotal * 100, at = arc; arc += pct
+              return <circle key={c} cx="21" cy="21" r="15.915" stroke={COLORS[i % 9]} strokeDasharray={`${pct} ${100 - pct}`} strokeDashoffset={25 - at} />
+            })}<text x="21" y="23">{inr(budgetTotal).replace('.00', '')}</text></svg>
+            <ul>{Object.entries(budgets).map(([c, v], i) => <li key={c}><b style={{ background: COLORS[i % 9] }} />{c}<span>{Math.round(v / budgetTotal * 100)}%</span></li>)}</ul></div>}</section>
+          <section className="card"><h3><Icon n="piggy" />Tips</h3><p>{!budgetTotal ? 'Set your first budget to get started.' : used <= 100 ? 'You are within your total budget this month.' : 'You have crossed your total budget. Review your biggest category.'}</p></section>
+        </div>
+      </>}
+      {page === 'transactions' && <>
+        <div className="row"><button className="push" onClick={openNew}><Icon n="plus" />Add transaction</button></div>
+        <section className="stats">{tiles.map(([i, c, l, v]) => <div className={'card stat ' + c} key={l}><span className="badge"><Icon n={i} /></span><div><small>{l}</small><strong>{inr(v)}</strong></div></div>)}</section>
       </>}
       {(page === 'overview' || page === 'transactions') && <section className="card recent">
         <div className="row between"><h3><Icon n="list" />{page === 'overview' ? 'Recent transactions' : 'All transactions'}</h3>
@@ -323,17 +359,20 @@ function Dashboard({ onLogout }) {
         {page === 'transactions' && <div className="row">
           <input type="search" placeholder="Search category or note" aria-label="Search" value={search} onChange={e => setSearch(e.target.value)} />
           <select aria-label="Filter by type" value={type} onChange={e => setType(e.target.value)}><option value="all">All types</option><option value="income">Income</option><option value="expense">Expense</option></select></div>}
-        {list.map(r => <div className="item line" key={r.id}>
-          <span className="badge">{EMOJI[r.category]}</span>
-          <div><strong>{r.category}</strong><small>{r.spent_on}{r.note && ' · ' + r.note}</small></div>
-          <b className={r.kind === 'income' ? 'in' : 'out'}>{r.kind === 'income' ? '+' : '−'}{inr(r.amount)}</b>
-          {page === 'transactions' && <span><button className="link" title="Edit" aria-label="Edit" onClick={() => { setError(''); setForm({ ...r }) }}><Icon n="edit" /></button>
-            <button className="link" title="Delete" aria-label="Delete" onClick={() => confirm('Delete this entry?') && run(() => api('/transactions/' + r.id, 'DELETE'))}><Icon n="trash" /></button></span>}
-        </div>)}
+        {page === 'overview' ? list.map(r => <div className="item line" key={r.id}>
+          <span className="badge">{EMOJI[r.category]}</span><div><strong>{r.category}</strong><small>{r.spent_on}</small></div>
+          <b className={r.kind === 'income' ? 'in' : 'out'}>{r.kind === 'income' ? '+' : '−'}{inr(r.amount)}</b></div>)
+          : <div className="scroll"><table><thead><tr>{['Date', 'Type', 'Category', 'Description', 'Amount', 'Actions'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+            <tbody>{list.slice((current - 1) * 8, current * 8).map(r => <tr key={r.id}>
+              <td>{r.spent_on}</td><td><span className={'pill ' + r.kind}>{r.kind}</span></td><td>{r.category}</td><td>{r.note || '-'}</td>
+              <td className={r.kind === 'income' ? 'in' : 'out'}>{r.kind === 'income' ? '+' : '−'}{inr(r.amount)}</td>
+              <td><button className="link" title="Edit" aria-label="Edit" onClick={() => { setError(''); setForm({ ...r }) }}><Icon n="edit" /></button>
+                <button className="link" title="Delete" aria-label="Delete" onClick={() => confirm('Delete this entry?') && run(() => api('/transactions/' + r.id, 'DELETE'))}><Icon n="trash" /></button></td>
+            </tr>)}</tbody></table></div>}
         {!list.length && <p>No transactions to show.</p>}
+        {page === 'transactions' && pages > 1 && <div className="ranges">{Array.from({ length: pages }, (_, i) => <button key={i} aria-pressed={current === i + 1} onClick={() => setPageNo(i + 1)}>{i + 1}</button>)}</div>}
       </section>}
-      {page === 'transactions' && <button className="fab" onClick={openNew}><Icon n="plus" />Add</button>}
-      {form && <div className="overlay" onKeyDown={e => e.key === 'Escape' && setForm(null)}>
+            {form && <div className="overlay" onKeyDown={e => e.key === 'Escape' && setForm(null)}>
         <form className="card" onSubmit={save} role="dialog" aria-modal="true" aria-label="Transaction">
           <h3>{form.id ? 'Edit transaction' : 'New transaction'}</h3>
           {error && <p className="error" role="alert">{error}</p>}
